@@ -1,0 +1,1 @@
+"""MnemoCore test suite."""

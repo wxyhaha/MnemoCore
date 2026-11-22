@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>MnemoCore Memory Bridge</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon-48.png" alt="MnemoCore" width="24" height="24" />
+        <strong>MnemoCore</strong>
+      </div>
+      <span id="client-badge" class="badge badge-muted">未连接</span>
+    </header>
+
+    <nav class="tabs" aria-label="功能切换">
+      <button type="button" class="tab-btn" data-tab="search" aria-selected="true">检索注入</button>
+      <button type="button" class="tab-btn" data-tab="save" aria-selected="false">快速记忆</button>
+      <button type="button" class="tab-btn" data-tab="settings" aria-selected="false">设置</button>
+    </nav>
+
+    <main class="main">
+      <!-- Search & Inject Panel -->
+      <section id="panel-search" class="panel">
+        <search>
+          <form id="search-form" class="stack">
+            <div class="field">
+              <label for="search-query">搜索记忆并注入当前对话</label>
+              <input
+                id="search-query"
+                type="search"
+                placeholder="输入关键词或问题描述..."
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+            </div>
+            <div class="row">
+              <select id="search-space" aria-label="过滤空间">
+                <option value="">全部可见空间</option>
+                <option value="dev">dev</option>
+                <option value="personal">personal</option>
+              </select>
+              <button type="submit" class="btn btn-primary">搜索</button>
+            </div>
+          </form>
+        </search>
+
+        <div id="search-results" class="stack"></div>
+      </section>
+
+      <!-- Quick Save & Conversation Extract Panel -->
+      <section id="panel-save" class="panel" hidden>
+        <div class="card stack" style="margin-bottom: 0.75rem;">
+          <strong style="font-size: 13px;">历史对话整页提炼</strong>
+          <span style="font-size: 12px; color: var(--muted);">
+            打开 ChatGPT / Claude / Gemini 任意历史会话，一键读取并后台提炼高价值记忆：
+          </span>
+          <button type="button" id="extract-page-btn" class="btn">📜 提取当前网页对话</button>
+        </div>
+
+        <form id="save-form" class="stack">
+          <div class="field">
+            <label for="save-content">记忆内容或对话片段</label>
+            <textarea
+              id="save-content"
+              rows="5"
+              placeholder="粘贴想长期记住的结论、偏好或决策..."
+              required
+            ></textarea>
+          </div>
+          <div class="row">
+            <div class="field grow">
+              <label for="save-space">空间</label>
+              <select id="save-space">
+                <option value="dev">dev（工作）</option>
+                <option value="personal">personal（私人·收件箱）</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="save-category">分类</label>
+              <select id="save-category">
+                <option value="episodic">episodic</option>
+                <option value="profile">profile</option>
+                <option value="procedural">procedural</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="save-project">项目名（可选）</label>
+            <input id="save-project" type="text" placeholder="如 MnemoCore" spellcheck="false" />
+          </div>
+          <label class="checkbox-row">
+            <input id="save-smart" type="checkbox" checked />
+            <span>使用本地 LLM 智能提炼 & 去重</span>
+          </label>
+          <button type="submit" class="btn btn-primary">保存到 MnemoCore</button>
+        </form>
+      </section>
+
+      <!-- Settings Panel -->
+      <section id="panel-settings" class="panel" hidden>
+        <form id="settings-form" class="stack">
+          <div class="field">
+            <label for="cfg-api-base">MnemoCore 服务地址</label>
+            <input
+              id="cfg-api-base"
+              type="url"
+              value="http://127.0.0.1:8765"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="cfg-token">客户端 Bearer Token</label>
+            <input
+              id="cfg-token"
+              type="password"
+              placeholder="mc_... 或 123456"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="row">
+            <div class="field grow">
+              <label for="cfg-default-space">自动提取默认空间</label>
+              <select id="cfg-default-space">
+                <option value="dev">dev（工作开发）</option>
+                <option value="personal">personal（私人·收件箱）</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="cfg-min-score">注入相关性阈值</label>
+              <input id="cfg-min-score" type="number" step="0.05" min="0" max="1" value="0.45" />
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input id="cfg-auto-inject" type="checkbox" />
+            <span>发送前自动检索并附带记忆（关闭则用 Alt+M 预览注入）</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="cfg-auto-extract" type="checkbox" checked />
+            <span>发送消息后后台静默提取记忆</span>
+          </label>
+          <button type="submit" class="btn btn-primary">保存并测试连接</button>
+        </form>
+      </section>
+    </main>
+
+    <div id="status-bar" class="status-bar" role="status" aria-live="polite"></div>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

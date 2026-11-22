@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/clientsview.tsx","./src/components/inboxview.tsx","./src/components/memoriesview.tsx","./src/components/nativedialog.tsx","./src/components/systemview.tsx","./src/components/tokenlogin.tsx"],"version":"5.7.3"}
