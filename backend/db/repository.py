@@ -6,7 +6,7 @@ import json
 import sqlite3
 import struct
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Any, Sequence
 
 from backend.db.database import Database
 from backend.models.schemas import (
@@ -48,6 +48,8 @@ def _row_to_memory(row: sqlite3.Row) -> MemoryOut:
 
 
 def _row_to_version(row: sqlite3.Row) -> MemoryVersionOut:
+    keys = row.keys()
+    raw_changes = row["changes_json"] if "changes_json" in keys else None
     return MemoryVersionOut(
         id=row["id"],
         memory_id=row["memory_id"],
@@ -55,6 +57,8 @@ def _row_to_version(row: sqlite3.Row) -> MemoryVersionOut:
         new_content=row["new_content"],
         action=row["action"],
         reason=row["reason"],
+        actor=row["actor"] if "actor" in keys else None,
+        changes=json.loads(raw_changes) if raw_changes else None,
         created_at=datetime.fromisoformat(row["created_at"]),
     )
 
@@ -130,10 +134,12 @@ class MemoryRepository:
 
             conn.execute(
                 """
-                INSERT INTO memory_versions (id, memory_id, prev_content, new_content, action, reason, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO memory_versions (
+                    id, memory_id, prev_content, new_content, action, reason, actor, changes_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (version_id, memory_id, None, content, version_action, version_reason, now),
+                (version_id, memory_id, None, content, version_action, version_reason, source_client, None, now),
             )
 
             if status == "active" and fts_tokens is not None and embedding is not None:
@@ -166,6 +172,8 @@ class MemoryRepository:
         version_id: str,
         action: str,
         reason: str | None,
+        actor: str | None = None,
+        changes: dict[str, dict[str, Any]] | None = None,
         fts_tokens: str | None = None,
         embedding: Sequence[float] | None = None,
     ) -> MemoryOut:
@@ -198,12 +206,15 @@ class MemoryRepository:
                 ),
             )
 
+            changes_json = json.dumps(changes, ensure_ascii=False) if changes else None
             conn.execute(
                 """
-                INSERT INTO memory_versions (id, memory_id, prev_content, new_content, action, reason, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO memory_versions (
+                    id, memory_id, prev_content, new_content, action, reason, actor, changes_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (version_id, memory_id, prev_content, content, action, reason, now),
+                (version_id, memory_id, prev_content, content, action, reason, actor, changes_json, now),
             )
 
             if status == "active":
@@ -275,6 +286,15 @@ class MemoryRepository:
                 (memory_id,),
             ).fetchall()
             return [_row_to_version(r) for r in rows]
+
+    def get_version(self, memory_id: str, version_id: str) -> MemoryVersionOut | None:
+        """Fetch a single version entry for a memory."""
+        with self.db.session() as conn:
+            row = conn.execute(
+                "SELECT * FROM memory_versions WHERE memory_id = ? AND id = ?",
+                (memory_id, version_id),
+            ).fetchone()
+            return _row_to_version(row) if row is not None else None
 
     def count_by_status(self) -> dict[str, int]:
         """Return counts grouped by memory status."""

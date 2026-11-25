@@ -1,96 +1,114 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  DeleteOutlined,
+  ExclamationCircleFilled,
+  PlusOutlined,
+} from "@ant-design/icons";
+import {
+  App as AntdApp,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Form,
+  Input,
+  Modal,
+  Row,
+  Space,
+  Spin,
+  Switch,
+  Tag,
+  Typography,
+} from "antd";
+import { useCallback, useEffect, useState } from "react";
 import { api, type ClientCreated, type ClientInfo } from "../api/client";
-import { NativeDialog } from "./NativeDialog";
 
 interface ClientsViewProps {
   currentClientId: string;
-  onNotify: (msg: string) => void;
 }
 
-export function ClientsView({ currentClientId, onNotify }: ClientsViewProps) {
+export function ClientsView({ currentClientId }: ClientsViewProps) {
+  const { message, modal } = AntdApp.useApp();
+
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [createdResult, setCreatedResult] = useState<ClientCreated | null>(null);
-
-  const [name, setName] = useState("");
-  const [canReadDev, setCanReadDev] = useState(true);
-  const [canWriteDev, setCanWriteDev] = useState(true);
-  const [canReadPersonal, setCanReadPersonal] = useState(false);
-  const [canWritePersonal, setCanWritePersonal] = useState(false);
-  const [autoApproveDev, setAutoApproveDev] = useState(true);
-  const [autoApprovePersonal, setAutoApprovePersonal] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [form] = Form.useForm();
 
   const loadClients = useCallback(async () => {
     setLoading(true);
     try {
       setClients(await api.listClients());
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "加载客户端列表失败");
+      message.error(err instanceof Error ? err.message : "加载客户端列表失败");
     } finally {
       setLoading(false);
     }
-  }, [onNotify]);
+  }, [message]);
 
   useEffect(() => {
     void loadClients();
   }, [loadClients]);
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
+  const handleCreate = async (values: {
+    name: string;
+    can_read_dev: boolean;
+    can_write_dev: boolean;
+    auto_approve_dev: boolean;
+    can_read_personal: boolean;
+    can_write_personal: boolean;
+    auto_approve_personal: boolean;
+    is_admin: boolean;
+  }) => {
     setSubmitting(true);
     try {
       const res = await api.createClient({
-        name: name.trim(),
-        can_read_dev: canReadDev,
-        can_write_dev: canWriteDev,
-        can_read_personal: canReadPersonal,
-        can_write_personal: canWritePersonal,
-        auto_approve_dev: autoApproveDev,
-        auto_approve_personal: autoApprovePersonal,
-        is_admin: isAdmin,
+        name: values.name.trim(),
+        can_read_dev: values.can_read_dev,
+        can_write_dev: values.can_write_dev,
+        can_read_personal: values.can_read_personal,
+        can_write_personal: values.can_write_personal,
+        auto_approve_dev: values.auto_approve_dev,
+        auto_approve_personal: values.auto_approve_personal,
+        is_admin: values.is_admin,
       });
       setCreatedResult(res);
       setCreateOpen(false);
-      setName("");
+      form.resetFields();
       await loadClients();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "创建客户端失败");
+      message.error(err instanceof Error ? err.message : "创建客户端失败");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const toggleActive = async (c: ClientInfo) => {
+  const toggleActive = async (c: ClientInfo, checked: boolean) => {
     try {
-      await api.updateClient(c.id, { is_active: !c.is_active });
-      onNotify(c.is_active ? `已禁用 ${c.name}` : `已启用 ${c.name}`);
+      await api.updateClient(c.id, { is_active: checked });
+      message.success(checked ? `已启用 ${c.name}` : `已禁用 ${c.name}`);
       await loadClients();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "更新失败");
+      message.error(err instanceof Error ? err.message : "更新失败");
     }
   };
 
-  const handleDelete = async (c: ClientInfo) => {
-    try {
-      await api.deleteClient(c.id);
-      onNotify(`已删除客户端 ${c.name}`);
-      await loadClients();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : "删除失败");
-    }
-  };
-
-  const copyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      onNotify(`${label}已复制到剪贴板`);
-    } catch {
-      onNotify("复制失败，请手动选中复制");
-    }
+  const confirmDelete = (c: ClientInfo) => {
+    modal.confirm({
+      title: `确认删除客户端「${c.name}」？`,
+      icon: <ExclamationCircleFilled />,
+      content: "删除后该客户端持有的 Token 将立即永久失效。",
+      okText: "确认删除",
+      okType: "danger",
+      cancelText: "取消",
+      autoFocusButton: "cancel",
+      onOk: async () => {
+        await api.deleteClient(c.id);
+        message.success(`已删除客户端 ${c.name}`);
+        await loadClients();
+      },
+    });
   };
 
   const mcpSnippet = createdResult
@@ -113,169 +131,170 @@ export function ClientsView({ currentClientId, onNotify }: ClientsViewProps) {
     : "";
 
   return (
-    <section className="stack">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">接入客户端与空间权限</h1>
-          <p className="meta-line" style={{ margin: 0 }}>
-            为 Cursor、Antigravity、浏览器插件或手机端单独签发 Token，精确控制 dev / personal 可见性
-          </p>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-          + 创建客户端 Token
-        </button>
-      </div>
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Row justify="space-between" align="middle" gutter={[12, 12]}>
+        <Col>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            接入客户端与空间权限
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            为 Antigravity、DeepSeek Harness、浏览器插件或手机端单独签发 Token，精确控制 dev / personal 可见性
+          </Typography.Text>
+        </Col>
+        <Col>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => {
+              form.setFieldsValue({
+                can_read_dev: true,
+                can_write_dev: true,
+                auto_approve_dev: true,
+                can_read_personal: false,
+                can_write_personal: false,
+                auto_approve_personal: false,
+                is_admin: false,
+              });
+              setCreateOpen(true);
+            }}
+          >
+            创建客户端 Token
+          </Button>
+        </Col>
+      </Row>
 
       {loading ? (
-        <div className="card meta-line">加载中...</div>
+        <Card style={{ textAlign: "center", padding: 32 }}>
+          <Spin tip="加载客户端列表中..." />
+        </Card>
       ) : (
-        <div className="stack">
+        <Space direction="vertical" size="small" style={{ width: "100%" }}>
           {clients.map((c) => (
-            <article key={c.id} className="card">
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <div className="row">
-                  <strong>{c.name}</strong>
-                  {c.is_admin && <span className="badge badge-warn">admin</span>}
-                  <span className={`badge ${c.is_active ? "badge-ok" : "badge-muted"}`}>
-                    {c.is_active ? "active" : "disabled"}
-                  </span>
-                </div>
-                <div className="row">
+            <Card key={c.id} size="small">
+              <Row justify="space-between" align="middle" gutter={[12, 12]}>
+                <Col>
+                  <Space wrap>
+                    <Typography.Text strong>{c.name}</Typography.Text>
+                    {c.is_admin && <Tag color="gold">admin</Tag>}
+                    <Tag color={c.is_active ? "green" : "default"}>
+                      {c.is_active ? "active" : "disabled"}
+                    </Tag>
+                    <Tag color={c.can_read_dev || c.can_write_dev ? "blue" : "default"}>
+                      dev: {c.can_read_dev ? "R" : "-"}/{c.can_write_dev ? "W" : "-"}
+                      {c.auto_approve_dev ? " (直通)" : " (审核)"}
+                    </Tag>
+                    <Tag color={c.can_read_personal || c.can_write_personal ? "purple" : "default"}>
+                      personal: {c.can_read_personal ? "R" : "-"}/{c.can_write_personal ? "W" : "-"}
+                      {c.auto_approve_personal ? " (直通)" : " (收件箱)"}
+                    </Tag>
+                  </Space>
+                </Col>
+                <Col>
                   {c.id !== currentClientId && (
-                    <>
-                      <button type="button" className="btn btn-sm" onClick={() => toggleActive(c)}>
-                        {c.is_active ? "禁用" : "启用"}
-                      </button>
-                      <button type="button" className="btn btn-sm btn-danger" onClick={() => handleDelete(c)}>
+                    <Space>
+                      <Switch
+                        checked={c.is_active}
+                        checkedChildren="启用"
+                        unCheckedChildren="禁用"
+                        onChange={(checked) => void toggleActive(c, checked)}
+                      />
+                      <Button
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() => confirmDelete(c)}
+                      >
                         删除
-                      </button>
-                    </>
+                      </Button>
+                    </Space>
                   )}
-                </div>
-              </div>
-
-              <div className="row" style={{ marginTop: "0.625rem" }}>
-                <span className={`badge ${c.can_read_dev || c.can_write_dev ? "badge-dev" : "badge-muted"}`}>
-                  dev: {c.can_read_dev ? "R" : "-"}/{c.can_write_dev ? "W" : "-"}
-                  {c.auto_approve_dev ? " (直通)" : " (审核)"}
-                </span>
-                <span className={`badge ${c.can_read_personal || c.can_write_personal ? "badge-personal" : "badge-muted"}`}>
-                  personal: {c.can_read_personal ? "R" : "-"}/{c.can_write_personal ? "W" : "-"}
-                  {c.auto_approve_personal ? " (直通)" : " (收件箱)"}
-                </span>
-              </div>
-            </article>
+                </Col>
+              </Row>
+            </Card>
           ))}
-        </div>
+        </Space>
       )}
 
-      <NativeDialog open={createOpen} onClose={() => setCreateOpen(false)} title="新建客户端 Token">
-        <form onSubmit={handleCreate} className="stack">
-          <div className="field">
-            <label htmlFor="client-name">客户端名称</label>
-            <input
-              id="client-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：cursor-dev / edge-extension / my-phone"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-              autoFocus
-            />
-          </div>
+      <Modal
+        open={createOpen}
+        title="新建客户端 Token"
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => form.submit()}
+        okText="签发 Token"
+        cancelText="取消"
+        confirmLoading={submitting}
+      >
+        <Form form={form} layout="vertical" onFinish={handleCreate}>
+          <Form.Item
+            name="name"
+            label="客户端名称"
+            rules={[{ required: true, message: "请输入客户端名称" }]}
+          >
+            <Input placeholder="例如：cursor-dev / edge-extension / my-phone" />
+          </Form.Item>
 
-          <fieldset style={{ border: "1px solid var(--border)", borderRadius: "0.625rem", padding: "0.75rem" }}>
-            <legend style={{ fontWeight: 600, fontSize: "0.875rem", paddingInline: "0.35rem" }}>
-              dev 空间权限（工作开发）
-            </legend>
-            <div className="row">
-              <div className="checkbox-row">
-                <input id="c-r-dev" type="checkbox" checked={canReadDev} onChange={(e) => setCanReadDev(e.target.checked)} />
-                <label htmlFor="c-r-dev">允许读取</label>
-              </div>
-              <div className="checkbox-row">
-                <input id="c-w-dev" type="checkbox" checked={canWriteDev} onChange={(e) => setCanWriteDev(e.target.checked)} />
-                <label htmlFor="c-w-dev">允许写入</label>
-              </div>
-              <div className="checkbox-row">
-                <input id="c-a-dev" type="checkbox" checked={autoApproveDev} onChange={(e) => setAutoApproveDev(e.target.checked)} />
-                <label htmlFor="c-a-dev">自动生效</label>
-              </div>
-            </div>
-          </fieldset>
+          <Card size="small" title="dev 空间权限（工作开发）" style={{ marginBottom: 12 }}>
+            <Space wrap>
+              <Form.Item name="can_read_dev" valuePropName="checked" noStyle>
+                <Checkbox>允许读取</Checkbox>
+              </Form.Item>
+              <Form.Item name="can_write_dev" valuePropName="checked" noStyle>
+                <Checkbox>允许写入</Checkbox>
+              </Form.Item>
+              <Form.Item name="auto_approve_dev" valuePropName="checked" noStyle>
+                <Checkbox>自动生效</Checkbox>
+              </Form.Item>
+            </Space>
+          </Card>
 
-          <fieldset style={{ border: "1px solid var(--border)", borderRadius: "0.625rem", padding: "0.75rem" }}>
-            <legend style={{ fontWeight: 600, fontSize: "0.875rem", paddingInline: "0.35rem" }}>
-              personal 空间权限（私人生活）
-            </legend>
-            <div className="row">
-              <div className="checkbox-row">
-                <input id="c-r-per" type="checkbox" checked={canReadPersonal} onChange={(e) => setCanReadPersonal(e.target.checked)} />
-                <label htmlFor="c-r-per">允许读取</label>
-              </div>
-              <div className="checkbox-row">
-                <input id="c-w-per" type="checkbox" checked={canWritePersonal} onChange={(e) => setCanWritePersonal(e.target.checked)} />
-                <label htmlFor="c-w-per">允许写入</label>
-              </div>
-              <div className="checkbox-row">
-                <input id="c-a-per" type="checkbox" checked={autoApprovePersonal} onChange={(e) => setAutoApprovePersonal(e.target.checked)} />
-                <label htmlFor="c-a-per">跳过收件箱</label>
-              </div>
-            </div>
-          </fieldset>
+          <Card size="small" title="personal 空间权限（私人生活）" style={{ marginBottom: 12 }}>
+            <Space wrap>
+              <Form.Item name="can_read_personal" valuePropName="checked" noStyle>
+                <Checkbox>允许读取</Checkbox>
+              </Form.Item>
+              <Form.Item name="can_write_personal" valuePropName="checked" noStyle>
+                <Checkbox>允许写入</Checkbox>
+              </Form.Item>
+              <Form.Item name="auto_approve_personal" valuePropName="checked" noStyle>
+                <Checkbox>跳过收件箱</Checkbox>
+              </Form.Item>
+            </Space>
+          </Card>
 
-          <div className="checkbox-row">
-            <input id="c-admin" type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} />
-            <label htmlFor="c-admin">授予管理员权限（仅限本人管理设备）</label>
-          </div>
+          <Form.Item name="is_admin" valuePropName="checked" style={{ marginBottom: 0 }}>
+            <Checkbox>授予管理员权限（仅限本人管理设备）</Checkbox>
+          </Form.Item>
+        </Form>
+      </Modal>
 
-          <div className="row" style={{ justifyContent: "flex-end" }}>
-            <button type="button" className="btn" onClick={() => setCreateOpen(false)}>
-              取消
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? "签发中..." : "签发 Token"}
-            </button>
-          </div>
-        </form>
-      </NativeDialog>
-
-      <NativeDialog
+      <Modal
         open={Boolean(createdResult)}
-        onClose={() => setCreatedResult(null)}
         title="客户端 Token 已生成（仅展示一次）"
+        onCancel={() => setCreatedResult(null)}
+        footer={
+          <Button type="primary" onClick={() => setCreatedResult(null)}>
+            完成
+          </Button>
+        }
       >
         {createdResult && (
-          <div className="stack">
-            <p className="meta-line" style={{ margin: 0 }}>
-              客户端 <strong>{createdResult.client.name}</strong> 的 Bearer Token：
-            </p>
-            <pre className="code-block">{createdResult.token}</pre>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => copyText(createdResult.token, "Token")}
-            >
-              复制 Token
-            </button>
+          <Space direction="vertical" style={{ width: "100%" }}>
+            <Typography.Text>
+              客户端 <Typography.Text strong>{createdResult.client.name}</Typography.Text> 的 Bearer Token：
+            </Typography.Text>
+            <Typography.Paragraph copyable code style={{ marginBottom: 8 }}>
+              {createdResult.token}
+            </Typography.Paragraph>
 
-            <p className="meta-line" style={{ margin: "0.25rem 0 0" }}>
+            <Typography.Text type="secondary">
               MCP 配置片段（可直接贴入 Antigravity / Cursor / Claude Desktop）：
-            </p>
-            <pre className="code-block">{mcpSnippet}</pre>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => copyText(mcpSnippet, "MCP 配置")}
-            >
-              复制 MCP JSON
-            </button>
-          </div>
+            </Typography.Text>
+            <Typography.Paragraph copyable style={{ marginBottom: 0 }}>
+              <pre style={{ margin: 0, overflowX: "auto", fontSize: 12 }}>{mcpSnippet}</pre>
+            </Typography.Paragraph>
+          </Space>
         )}
-      </NativeDialog>
-    </section>
+      </Modal>
+    </Space>
   );
 }

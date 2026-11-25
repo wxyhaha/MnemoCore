@@ -33,6 +33,8 @@ export interface MemoryVersion {
   new_content: string;
   action: string;
   reason: string | null;
+  actor: string | null;
+  changes: Record<string, { old: unknown; new: unknown }> | null;
   created_at: string;
 }
 
@@ -77,6 +79,12 @@ export interface ExportResponse {
   export_dir: string;
   files_written: number;
   memories_exported: number;
+}
+
+export interface BatchActionResponse {
+  action: string;
+  processed: number;
+  skipped: number;
 }
 
 const TOKEN_STORAGE_KEY = "mnemocore_token";
@@ -203,14 +211,31 @@ export const api = {
   deleteMemory: (id: string) =>
     request<void>(`/api/v1/memories/${id}`, { method: "DELETE" }),
 
+  batchMemories: (action: "delete" | "pin" | "unpin", memory_ids: string[]) =>
+    request<BatchActionResponse>("/api/v1/memories/batch", {
+      method: "POST",
+      body: JSON.stringify({ action, memory_ids }),
+    }),
+
   listVersions: (id: string) =>
     request<MemoryVersion[]>(`/api/v1/memories/${id}/versions`),
+
+  restoreVersion: (memoryId: string, versionId: string) =>
+    request<MemoryItem>(`/api/v1/memories/${memoryId}/versions/${versionId}/restore`, {
+      method: "POST",
+    }),
 
   listInbox: (space?: Space | "") => {
     const qs = new URLSearchParams();
     if (space) qs.set("space", space);
     return request<MemoryItem[]>(`/api/v1/inbox?${qs.toString()}`);
   },
+
+  batchInbox: (action: "approve" | "reject", memory_ids: string[], reason?: string) =>
+    request<BatchActionResponse>("/api/v1/inbox/batch", {
+      method: "POST",
+      body: JSON.stringify({ action, memory_ids, reason: reason || null }),
+    }),
 
   approveInbox: (id: string, edited_content?: string, reason?: string) =>
     request<MemoryItem>(`/api/v1/inbox/${id}/approve`, {

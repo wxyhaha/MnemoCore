@@ -140,3 +140,132 @@ def test_mcp_tools_respect_client_acls(
 
     recent = mcp_server.list_recent_memories(limit=10)
     assert len(recent) >= 2
+
+
+def test_access_count_and_batch_operations(
+    api_client: TestClient,
+    admin_headers: dict[str, str],
+    app_container: AppContainer,
+) -> None:
+    # Seed two dev memories
+    m1 = api_client.post(
+        "/api/v1/memories",
+        headers=admin_headers,
+        json={"content": "默认使用 pathlib 处理文件路径。", "space": "dev", "category": "profile"},
+    ).json()
+    m2 = api_client.post(
+        "/api/v1/memories",
+        headers=admin_headers,
+        json={"content": "修改代码后不自动执行 git push。", "space": "dev", "category": "procedural"},
+    ).json()
+    assert m1["access_count"] == 0
+
+    # MCP get_profile & list_recent_memories increment access_count
+    default_mcp = mcp_server.resolve_mcp_client(app_container, token="")
+    mcp_server.configure_mcp_runtime(app_container, default_mcp)
+    profiles = mcp_server.get_profile(space="dev")
+    assert len(profiles) == 1
+    assert profiles[0]["source_client"] == "admin"
+
+    m1_after = api_client.get(f"/api/v1/memories/{m1['id']}", headers=admin_headers).json()
+    assert m1_after["access_count"] == 1
+
+    recent = mcp_server.list_recent_memories(space="dev", limit=10)
+    assert len(recent) == 2
+    m2_after = api_client.get(f"/api/v1/memories/{m2['id']}", headers=admin_headers).json()
+    assert m2_after["access_count"] == 1
+
+    # Batch pin and batch delete on /api/v1/memories/batch
+    pin_res = api_client.post(
+        "/api/v1/memories/batch",
+        headers=admin_headers,
+        json={"action": "pin", "memory_ids": [m1["id"], m2["id"]]},
+    )
+    assert pin_res.status_code == 200
+    assert pin_res.json()["processed"] == 2
+    assert api_client.get(f"/api/v1/memories/{m1['id']}", headers=admin_headers).json()["pinned"] is True
+
+    del_res = api_client.post(
+        "/api/v1/memories/batch",
+        headers=admin_headers,
+        json={"action": "delete", "memory_ids": [m1["id"], m2["id"], "nonexistent"]},
+    )
+    assert del_res.status_code == 200
+    assert del_res.json() == {"action": "delete", "processed": 2, "skipped": 1}
+
+    # Batch approve on /api/v1/inbox/batch
+    p1 = api_client.post(
+        "/api/v1/memories",
+        headers=admin_headers,
+        json={"content": "私人习惯 A", "space": "personal"},
+    ).json()
+    p2 = api_client.post(
+        "/api/v1/memories",
+        headers=admin_headers,
+        json={"content": "私人习惯 B", "space": "personal"},
+    ).json()
+    inbox_batch = api_client.post(
+        "/api/v1/inbox/batch",
+        headers=admin_headers,
+        json={"action": "approve", "memory_ids": [p1["id"], p2["id"]]},
+    )
+    assert inbox_batch.status_code == 200
+    assert inbox_batch.json()["processed"] == 2
+    assert api_client.get("/api/v1/inbox", headers=admin_headers).json() == []
+
+
+def test_version_actor_changes_and_restore(
+    api_client: TestClient,
+    admin_headers: dict[str, str],
+) -> None:
+    created = api_client.post(
+        "/api/v1/memories",
+        headers=admin_headers,
+        json={
+            "content": "初始版本内容",
+            "space": "dev",
+            "category": "profile",
+            "importance": 3,
+            "tags": ["alpha"],
+        },
+    ).json()
+    mem_id = created["id"]
+
+    updated = api_client.patch(
+        f"/api/v1/memories/{mem_id}",
+        headers=admin_headers,
+        json={
+            "content": "第二次修改后的内容",
+            "category": "procedural",
+            "importance": 5,
+            "pinned": True,
+            "tags": ["alpha", "beta"],
+            "reason": "refine_rule",
+        },
+    )
+    assert updated.status_code == 200
+
+    versions = api_client.get(f"/api/v1/memories/{mem_id}/versions", headers=admin_headers).json()
+    assert len(versions) == 2
+    latest = versions[0]
+    initial = versions[1]
+    assert initial["actor"] == "admin"
+    assert latest["actor"] == "admin"
+    assert latest["changes"]["category"] == {"old": "profile", "new": "procedural"}
+    assert latest["changes"]["importance"] == {"old": 3, "new": 5}
+    assert latest["changes"]["pinned"] == {"old": False, "new": True}
+    assert latest["changes"]["tags"] == {"old": ["alpha"], "new": ["alpha", "beta"]}
+
+    restored = api_client.post(
+        f"/api/v1/memories/{mem_id}/versions/{initial['id']}/restore",
+        headers=admin_headers,
+    )
+    assert restored.status_code == 200
+    assert restored.json()["content"] == "初始版本内容"
+
+    versions_after = api_client.get(f"/api/v1/memories/{mem_id}/versions", headers=admin_headers).json()
+    assert len(versions_after) == 3
+    assert versions_after[0]["action"] == "restore"
+    assert versions_after[0]["actor"] == "admin"
+    assert versions_after[0]["prev_content"] == "第二次修改后的内容"
+    assert versions_after[0]["new_content"] == "初始版本内容"

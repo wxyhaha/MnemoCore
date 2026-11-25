@@ -1,14 +1,14 @@
 """Pydantic data models for memories, versions, search, inbox, and clients."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 Space = Literal["dev", "personal"]
 Category = Literal["profile", "episodic", "procedural"]
 MemoryStatus = Literal["active", "pending_review", "superseded", "archived"]
-VersionAction = Literal["create", "update", "merge", "supersede", "approve", "reject", "archive"]
+VersionAction = Literal["create", "update", "merge", "supersede", "approve", "reject", "archive", "restore"]
 
 
 class MemoryCreate(BaseModel):
@@ -62,6 +62,8 @@ class MemoryVersionOut(BaseModel):
     new_content: str
     action: str
     reason: str | None = None
+    actor: str | None = None
+    changes: dict[str, dict[str, Any]] | None = None
     created_at: datetime
 
 
@@ -220,3 +222,26 @@ class ConversationIngestOut(BaseModel):
     engine_used: Literal["local", "cloud"] | None = None
     chunks_submitted: int
     results: list[IngestOut] = Field(default_factory=list)
+
+
+class BatchMemoryRequest(BaseModel):
+    """Batch operation on active memories."""
+
+    action: Literal["delete", "pin", "unpin"]
+    memory_ids: list[str] = Field(..., min_length=1, max_length=200)
+
+
+class BatchInboxRequest(BaseModel):
+    """Batch approve or reject operation on inbox items."""
+
+    action: Literal["approve", "reject"]
+    memory_ids: list[str] = Field(..., min_length=1, max_length=200)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class BatchActionOut(BaseModel):
+    """Summary of a batch operation."""
+
+    action: str
+    processed: int
+    skipped: int

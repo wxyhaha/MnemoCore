@@ -1,5 +1,5 @@
-const CACHE_NAME = "mnemocore-shell-v1";
-const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "mnemocore-shell-v2";
+const SHELL_ASSETS = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -30,6 +30,22 @@ self.addEventListener("fetch", (event) => {
             headers: { "Content-Type": "application/json" },
           })
       )
+    );
+    return;
+  }
+
+  // Always network-first for HTML navigations so UI updates take effect immediately
+  if (request.mode === "navigate" || url.pathname === "/") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
     return;
   }

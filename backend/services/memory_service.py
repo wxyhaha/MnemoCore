@@ -6,9 +6,13 @@ import json
 import uuid
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 from backend.db.repository import MemoryRepository
 from backend.models.schemas import (
+    BatchActionOut,
+    BatchInboxRequest,
+    BatchMemoryRequest,
     Category,
     ClientOut,
     ExportOut,
@@ -37,6 +41,32 @@ def _compose_index_text(content: str, project: str | None, tags: list[str]) -> s
     if tags:
         parts.append(" ".join(tags))
     return "\n".join(parts)
+
+
+def _compute_metadata_changes(
+    existing: MemoryOut,
+    *,
+    category: Category,
+    project: str | None,
+    tags: list[str],
+    status: MemoryStatus,
+    importance: int,
+    pinned: bool,
+) -> dict[str, dict[str, Any]] | None:
+    changes: dict[str, dict[str, Any]] = {}
+    if existing.category != category:
+        changes["category"] = {"old": existing.category, "new": category}
+    if existing.project != project:
+        changes["project"] = {"old": existing.project, "new": project}
+    if existing.tags != tags:
+        changes["tags"] = {"old": existing.tags, "new": tags}
+    if existing.status != status:
+        changes["status"] = {"old": existing.status, "new": status}
+    if existing.importance != importance:
+        changes["importance"] = {"old": existing.importance, "new": importance}
+    if existing.pinned != pinned:
+        changes["pinned"] = {"old": existing.pinned, "new": pinned}
+    return changes or None
 
 
 class MemoryService:
@@ -109,6 +139,7 @@ class MemoryService:
         category: Category | None = None,
         limit: int = 50,
         offset: int = 0,
+        track_access: bool = False,
     ) -> list[MemoryOut]:
         """List memories within the client's permitted spaces."""
         if space is not None:
@@ -126,7 +157,7 @@ class MemoryService:
         if status != "active" and not client.is_admin:
             raise PermissionError("Listing non-active memories requires admin privileges.")
 
-        return self.repo.list_memories(
+        items = self.repo.list_memories(
             spaces=spaces,
             status=status,
             project=project,
@@ -134,6 +165,10 @@ class MemoryService:
             limit=limit,
             offset=offset,
         )
+        if track_access and items:
+            self.repo.increment_access_count([m.id for m in items])
+            items = [m.model_copy(update={"access_count": m.access_count + 1}) for m in items]
+        return items
 
     def update_memory(self, client: ClientOut, memory_id: str, payload: MemoryUpdate) -> MemoryOut:
         """Update an existing memory, record version history, and re-index if active."""
@@ -163,6 +198,16 @@ class MemoryService:
             fts_tokens = tokenize_for_fts(index_text)
             embedding = self.embedder.embed([index_text])[0]
 
+        changes = _compute_metadata_changes(
+            existing,
+            category=new_category,
+            project=new_project,
+            tags=new_tags,
+            status=existing.status,
+            importance=new_importance,
+            pinned=new_pinned,
+        )
+
         return self.repo.update_memory(
             memory_id=memory_id,
             content=new_content,
@@ -176,6 +221,8 @@ class MemoryService:
             version_id=str(uuid.uuid4()),
             action="update",
             reason=payload.reason,
+            actor=client.name,
+            changes=changes,
             fts_tokens=fts_tokens,
             embedding=embedding,
         )
@@ -204,6 +251,49 @@ class MemoryService:
                 f"Client '{client.name}' is not allowed to read space '{existing.space}'."
             )
         return self.repo.list_versions(memory_id)
+
+    def restore_version(self, client: ClientOut, memory_id: str, version_id: str) -> MemoryOut:
+        """Restore a memory's content to a historical version and record a restore entry."""
+        found = self.repo.get_by_id(memory_id)
+        if found is None:
+            raise KeyError(f"Memory '{memory_id}' not found.")
+        _, existing = found
+        if not can_write_space(client, existing.space):
+            raise PermissionError(
+                f"Client '{client.name}' is not allowed to modify space '{existing.space}'."
+            )
+        if existing.status != "active" and not client.is_admin:
+            raise PermissionError("Modifying non-active memories requires admin privileges.")
+
+        target = self.repo.get_version(memory_id, version_id)
+        if target is None:
+            raise KeyError(f"Version '{version_id}' not found for memory '{memory_id}'.")
+
+        fts_tokens: str | None = None
+        embedding: list[float] | None = None
+        if existing.status == "active":
+            index_text = _compose_index_text(target.new_content, existing.project, existing.tags)
+            fts_tokens = tokenize_for_fts(index_text)
+            embedding = self.embedder.embed([index_text])[0]
+
+        return self.repo.update_memory(
+            memory_id=memory_id,
+            content=target.new_content,
+            category=existing.category,
+            project=existing.project,
+            tags=existing.tags,
+            status=existing.status,
+            importance=existing.importance,
+            pinned=existing.pinned,
+            prev_content=existing.content,
+            version_id=str(uuid.uuid4()),
+            action="restore",
+            reason=f"恢复至 {target.created_at.strftime('%Y-%m-%d %H:%M')} 版本",
+            actor=client.name,
+            changes=None,
+            fts_tokens=fts_tokens,
+            embedding=embedding,
+        )
 
     def list_inbox(
         self,
@@ -249,6 +339,16 @@ class MemoryService:
         fts_tokens = tokenize_for_fts(index_text)
         embedding = self.embedder.embed([index_text])[0]
 
+        changes = _compute_metadata_changes(
+            existing,
+            category=existing.category,
+            project=existing.project,
+            tags=existing.tags,
+            status="active",
+            importance=existing.importance,
+            pinned=existing.pinned,
+        )
+
         return self.repo.update_memory(
             memory_id=memory_id,
             content=final_content,
@@ -262,6 +362,8 @@ class MemoryService:
             version_id=str(uuid.uuid4()),
             action="approve",
             reason=decision.reason if decision else None,
+            actor=client.name,
+            changes=changes,
             fts_tokens=fts_tokens,
             embedding=embedding,
         )
@@ -282,6 +384,16 @@ class MemoryService:
         if existing.status != "pending_review":
             raise ValueError(f"Memory '{memory_id}' is in status '{existing.status}', not 'pending_review'.")
 
+        changes = _compute_metadata_changes(
+            existing,
+            category=existing.category,
+            project=existing.project,
+            tags=existing.tags,
+            status="archived",
+            importance=existing.importance,
+            pinned=existing.pinned,
+        )
+
         return self.repo.update_memory(
             memory_id=memory_id,
             content=existing.content,
@@ -295,6 +407,8 @@ class MemoryService:
             version_id=str(uuid.uuid4()),
             action="reject",
             reason=decision.reason if decision else None,
+            actor=client.name,
+            changes=changes,
             fts_tokens=None,
             embedding=None,
         )
@@ -377,3 +491,69 @@ class MemoryService:
             files_written=files_written,
             memories_exported=len(all_active),
         )
+
+    def batch_memories(self, client: ClientOut, payload: BatchMemoryRequest) -> BatchActionOut:
+        """Apply delete, pin, or unpin across multiple memories obeying space ACLs."""
+        processed = 0
+        skipped = 0
+        seen: set[str] = set()
+
+        for memory_id in payload.memory_ids:
+            if memory_id in seen:
+                continue
+            seen.add(memory_id)
+
+            found = self.repo.get_by_id(memory_id)
+            if found is None:
+                skipped += 1
+                continue
+            _, existing = found
+
+            if not can_write_space(client, existing.space) and not client.is_admin:
+                raise PermissionError(
+                    f"Client '{client.name}' is not allowed to modify space '{existing.space}'."
+                )
+
+            if payload.action == "delete":
+                self.repo.delete_memory(memory_id)
+                processed += 1
+            elif payload.action in {"pin", "unpin"}:
+                if existing.status != "active" and not client.is_admin:
+                    skipped += 1
+                    continue
+                self.update_memory(
+                    client,
+                    memory_id,
+                    MemoryUpdate(
+                        pinned=(payload.action == "pin"),
+                        reason=f"batch_{payload.action}",
+                    ),
+                )
+                processed += 1
+
+        return BatchActionOut(action=payload.action, processed=processed, skipped=skipped)
+
+    def batch_inbox(self, client: ClientOut, payload: BatchInboxRequest) -> BatchActionOut:
+        """Batch approve or reject pending_review inbox items (admin-only)."""
+        if not client.is_admin:
+            raise PermissionError("Batch inbox actions require admin privileges.")
+
+        processed = 0
+        skipped = 0
+        seen: set[str] = set()
+        decision = InboxDecision(reason=payload.reason) if payload.reason else None
+
+        for memory_id in payload.memory_ids:
+            if memory_id in seen:
+                continue
+            seen.add(memory_id)
+            try:
+                if payload.action == "approve":
+                    self.approve_inbox_item(client, memory_id, decision)
+                else:
+                    self.reject_inbox_item(client, memory_id, decision)
+                processed += 1
+            except (KeyError, ValueError):
+                skipped += 1
+
+        return BatchActionOut(action=payload.action, processed=processed, skipped=skipped)

@@ -1,4 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  DatabaseOutlined,
+  InboxOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  SettingOutlined,
+} from "@ant-design/icons";
+import {
+  App as AntdApp,
+  Badge,
+  Button,
+  ConfigProvider,
+  Layout,
+  Menu,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+  theme,
+} from "antd";
+import zhCN from "antd/locale/zh_CN";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, clearStoredToken, getStoredToken, type ClientInfo } from "./api/client";
 import { ClientsView } from "./components/ClientsView";
 import { InboxView } from "./components/InboxView";
@@ -8,23 +29,31 @@ import { TokenLogin } from "./components/TokenLogin";
 
 type Tab = "memories" | "inbox" | "clients" | "system";
 
+function usePrefersDark(): boolean {
+  const [isDark, setIsDark] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setIsDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return isDark;
+}
+
 export function App() {
+  const isDark = usePrefersDark();
+
   const [client, setClient] = useState<ClientInfo | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [authError, setAuthError] = useState("");
   const [tab, setTab] = useState<Tab>("memories");
   const [inboxCount, setInboxCount] = useState(0);
-  const [toast, setToast] = useState("");
-
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const id = window.setTimeout(() => setToast(""), 3600);
-    return () => window.clearTimeout(id);
-  }, [toast]);
 
   const refreshInboxCount = useCallback(async (isAdmin: boolean) => {
     if (!isAdmin) return;
@@ -67,106 +96,134 @@ export function App() {
     setTab("memories");
   };
 
-  if (checkingAuth) {
-    return (
-      <div className="login-wrapper">
-        <div className="card meta-line">正在连接 MnemoCore...</div>
-      </div>
-    );
-  }
-
-  if (!client) {
-    return <TokenLogin onAuthenticated={handleAuthenticated} initialError={authError} />;
-  }
-
-  const allNavItems: Array<{ id: Tab; label: string; badge?: number; adminOnly?: boolean }> = [
-    { id: "memories", label: "记忆库" },
-    { id: "inbox", label: "收件箱", badge: inboxCount, adminOnly: true },
-    { id: "clients", label: "客户端", adminOnly: true },
-    { id: "system", label: "系统" },
+  const navItems: Array<{ key: Tab; icon: ReactNode; label: ReactNode; adminOnly?: boolean }> = [
+    { key: "memories", icon: <DatabaseOutlined />, label: "记忆库" },
+    {
+      key: "inbox",
+      icon: <InboxOutlined />,
+      label: (
+        <Space size={6}>
+          <span>收件箱</span>
+          {inboxCount > 0 && <Badge count={inboxCount} size="small" />}
+        </Space>
+      ),
+      adminOnly: true,
+    },
+    { key: "clients", icon: <KeyOutlined />, label: "客户端", adminOnly: true },
+    { key: "system", icon: <SettingOutlined />, label: "系统" },
   ];
-  const navItems = allNavItems.filter((item) => !item.adminOnly || client.is_admin);
+
+  const visibleNavItems = navItems.filter((item) => !item.adminOnly || client?.is_admin);
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <img src="/icons/icon-192.png" alt="MnemoCore" />
-          <div>
-            <div className="brand-title">MnemoCore</div>
-            <div className="brand-sub">本地永久记忆中枢</div>
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        token: {
+          colorPrimary: "#4f46e5",
+          borderRadius: 10,
+        },
+      }}
+    >
+      <AntdApp>
+        {checkingAuth ? (
+          <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center" }}>
+            <Spin size="large" tip="正在连接 MnemoCore..." />
           </div>
-        </div>
-
-        <nav className="nav-list" aria-label="主导航">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="nav-btn"
-              aria-current={tab === item.id ? "page" : undefined}
-              onClick={() => setTab(item.id)}
+        ) : !client ? (
+          <TokenLogin onAuthenticated={handleAuthenticated} initialError={authError} />
+        ) : (
+          <Layout style={{ minHeight: "100dvh" }}>
+            <Layout.Sider
+              className="mc-sider"
+              width={236}
+              theme={isDark ? "dark" : "light"}
+              style={{
+                borderInlineEnd: "1px solid rgba(128,128,128,0.16)",
+                position: "sticky",
+                top: 0,
+                height: "100dvh",
+              }}
             >
-              <span>{item.label}</span>
-              {item.badge !== undefined && item.badge > 0 ? (
-                <span className="badge badge-warn">{item.badge}</span>
-              ) : null}
-            </button>
-          ))}
-        </nav>
+              <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: 14 }}>
+                <Space align="center" size={10} style={{ padding: "4px 6px 16px" }}>
+                  <img
+                    src="/icons/icon-192.png"
+                    alt="MnemoCore"
+                    style={{ width: 34, height: 34, borderRadius: 8 }}
+                  />
+                  <div>
+                    <Typography.Text strong style={{ fontSize: 16, display: "block" }}>
+                      MnemoCore
+                    </Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      本地永久记忆中枢
+                    </Typography.Text>
+                  </div>
+                </Space>
 
-        <div className="sidebar-footer">
-          <div>
-            当前身份：<strong>{client.name}</strong>
-          </div>
-          <div className="row">
-            {client.can_read_dev && <span className="badge badge-dev">dev</span>}
-            {client.can_read_personal && <span className="badge badge-personal">personal</span>}
-          </div>
-          <button type="button" className="btn btn-sm" onClick={handleLogout}>
-            切换 Token
-          </button>
-        </div>
-      </aside>
+                <Menu
+                  mode="inline"
+                  selectedKeys={[tab]}
+                  onClick={(info) => setTab(info.key as Tab)}
+                  items={visibleNavItems.map(({ key, icon, label }) => ({ key, icon, label }))}
+                  style={{ borderInlineEnd: "none", flex: 1, background: "transparent" }}
+                />
 
-      <main className="main-content">
-        {tab === "memories" && (
-          <MemoriesView
-            client={client}
-            onNotify={notify}
-            onInboxChanged={() => void refreshInboxCount(client.is_admin)}
-          />
+                <Space
+                  direction="vertical"
+                  size={8}
+                  style={{
+                    paddingTop: 12,
+                    borderTop: "1px solid rgba(128,128,128,0.16)",
+                  }}
+                >
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    当前身份：<Typography.Text strong>{client.name}</Typography.Text>
+                  </Typography.Text>
+                  <Space size={4}>
+                    {client.can_read_dev && <Tag color="blue">dev</Tag>}
+                    {client.can_read_personal && <Tag color="purple">personal</Tag>}
+                  </Space>
+                  <Button block size="small" icon={<LogoutOutlined />} onClick={handleLogout}>
+                    切换 Token
+                  </Button>
+                </Space>
+              </div>
+            </Layout.Sider>
+
+            <Layout.Content
+              className="mc-main-content"
+              style={{ padding: "24px 28px 48px", maxWidth: 1120, width: "100%", marginInline: "auto" }}
+            >
+              {tab === "memories" && (
+                <MemoriesView
+                  client={client}
+                  onInboxChanged={() => void refreshInboxCount(client.is_admin)}
+                />
+              )}
+              {tab === "inbox" && client.is_admin && (
+                <InboxView onCountChanged={setInboxCount} />
+              )}
+              {tab === "clients" && client.is_admin && (
+                <ClientsView currentClientId={client.id} />
+              )}
+              {tab === "system" && <SystemView isAdmin={client.is_admin} />}
+            </Layout.Content>
+
+            <div className="mc-mobile-nav">
+              <Menu
+                mode="horizontal"
+                selectedKeys={[tab]}
+                onClick={(info) => setTab(info.key as Tab)}
+                items={visibleNavItems.map(({ key, icon, label }) => ({ key, icon, label }))}
+                style={{ width: "100%", justifyContent: "space-around", borderBottom: "none" }}
+              />
+            </div>
+          </Layout>
         )}
-        {tab === "inbox" && client.is_admin && (
-          <InboxView onNotify={notify} onCountChanged={setInboxCount} />
-        )}
-        {tab === "clients" && client.is_admin && (
-          <ClientsView currentClientId={client.id} onNotify={notify} />
-        )}
-        {tab === "system" && <SystemView isAdmin={client.is_admin} onNotify={notify} />}
-      </main>
-
-      <nav className="mobile-nav" aria-label="移动端导航">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-current={tab === item.id ? "page" : undefined}
-            onClick={() => setTab(item.id)}
-          >
-            <span>
-              {item.label}
-              {item.badge ? ` (${item.badge})` : ""}
-            </span>
-          </button>
-        ))}
-      </nav>
-
-      {toast && (
-        <div className="toast" role="status" aria-live="polite">
-          {toast}
-        </div>
-      )}
-    </div>
+      </AntdApp>
+    </ConfigProvider>
   );
 }

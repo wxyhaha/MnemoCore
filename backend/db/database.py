@@ -97,6 +97,8 @@ class Database:
                     new_content TEXT NOT NULL,
                     action TEXT NOT NULL,
                     reason TEXT,
+                    actor TEXT,
+                    changes_json TEXT,
                     created_at TEXT NOT NULL
                 );
 
@@ -151,6 +153,15 @@ class Database:
                 );
                 """
             )
+
+            existing_ver_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(memory_versions)").fetchall()
+            }
+            if "actor" not in existing_ver_cols:
+                conn.execute("ALTER TABLE memory_versions ADD COLUMN actor TEXT")
+            if "changes_json" not in existing_ver_cols:
+                conn.execute("ALTER TABLE memory_versions ADD COLUMN changes_json TEXT")
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""

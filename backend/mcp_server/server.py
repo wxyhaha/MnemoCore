@@ -56,6 +56,7 @@ def _memory_to_dict(mem: Any) -> dict[str, Any]:
         "status": mem.status,
         "importance": mem.importance,
         "pinned": mem.pinned,
+        "source_client": mem.source_client,
         "updated_at": mem.updated_at.isoformat(),
     }
 
@@ -150,6 +151,7 @@ def list_recent_memories(
         status="active",
         project=project,
         limit=clamped_limit,
+        track_access=True,
     )
     return [_memory_to_dict(item) for item in items]
 
@@ -168,6 +170,7 @@ def get_profile(space: Space | None = None) -> list[dict[str, Any]]:
         status="active",
         category="profile",
         limit=50,
+        track_access=True,
     )
     return [_memory_to_dict(item) for item in items]
 

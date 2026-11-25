@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from backend.api.deps import get_container, get_current_client
 from backend.models.schemas import (
+    BatchActionOut,
+    BatchMemoryRequest,
     Category,
     ClientOut,
     ConversationIngestOut,
@@ -66,6 +68,16 @@ async def ingest_conversation(
 ) -> ConversationIngestOut:
     """Extract memories from a scraped or exported multi-turn conversation."""
     return await container.governance_service.ingest_conversation(client, payload)
+
+
+@router.post("/batch", response_model=BatchActionOut)
+def batch_memories(
+    payload: BatchMemoryRequest,
+    client: ClientOut = Depends(get_current_client),
+    container: AppContainer = Depends(get_container),
+) -> BatchActionOut:
+    """Batch delete, pin, or unpin multiple memories."""
+    return container.memory_service.batch_memories(client, payload)
 
 
 @router.get("", response_model=list[MemoryOut])
@@ -131,3 +143,14 @@ def list_memory_versions(
 ) -> list[MemoryVersionOut]:
     """List version audit history for a memory."""
     return container.memory_service.list_versions(client, memory_id)
+
+
+@router.post("/{memory_id}/versions/{version_id}/restore", response_model=MemoryOut)
+def restore_memory_version(
+    memory_id: str,
+    version_id: str,
+    client: ClientOut = Depends(get_current_client),
+    container: AppContainer = Depends(get_container),
+) -> MemoryOut:
+    """Restore a memory to the content of a specific historical version."""
+    return container.memory_service.restore_version(client, memory_id, version_id)

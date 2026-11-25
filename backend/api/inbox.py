@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Query
 
 from backend.api.deps import get_container, require_admin
-from backend.models.schemas import ClientOut, InboxDecision, MemoryOut, Space
+from backend.models.schemas import BatchActionOut, BatchInboxRequest, ClientOut, InboxDecision, MemoryOut, Space
 from backend.runtime import AppContainer
 
 router = APIRouter(prefix="/api/v1/inbox", tags=["inbox"])
@@ -21,6 +21,16 @@ def list_inbox(
 ) -> list[MemoryOut]:
     """List pending_review memories awaiting human approval."""
     return container.memory_service.list_inbox(client, space=space, limit=limit, offset=offset)
+
+
+@router.post("/batch", response_model=BatchActionOut)
+def batch_inbox(
+    payload: BatchInboxRequest,
+    client: ClientOut = Depends(require_admin),
+    container: AppContainer = Depends(get_container),
+) -> BatchActionOut:
+    """Batch approve or reject multiple pending inbox items."""
+    return container.memory_service.batch_inbox(client, payload)
 
 
 @router.post("/{memory_id}/approve", response_model=MemoryOut)

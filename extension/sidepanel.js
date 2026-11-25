@@ -175,7 +175,14 @@ function renderSearchResults(results) {
     scoreBadge.className = "badge badge-ok";
     scoreBadge.textContent = `score ${item.score.toFixed(2)}`;
 
-    header.append(spaceBadge, catBadge, scoreBadge);
+    header.append(spaceBadge, catBadge);
+    if (mem.source_client) {
+      const srcBadge = document.createElement("span");
+      srcBadge.className = "badge badge-muted";
+      srcBadge.textContent = mem.source_client;
+      header.append(srcBadge);
+    }
+    header.append(scoreBadge);
 
     const content = document.createElement("p");
     content.className = "card-content";
