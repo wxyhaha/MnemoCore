@@ -12,7 +12,20 @@ from backend.models.schemas import Category, ClientOut, MemoryCreate, SearchRequ
 from backend.runtime import AppContainer, build_container
 from backend.services.auth import ensure_default_mcp_client, hash_token
 
-mcp = MCPServer("MnemoCore")
+MEMORY_POLICY_INSTRUCTIONS = (
+    "MnemoCore is a cross-project permanent memory hub. Be conservative when writing (0-1 memory per commit/session, default skip).\n"
+    "ONLY save information that cannot be found in code, git log, or README:\n"
+    "- profile (importance=5): explicit user preferences, conventions, or stable environment/tool/style hard constraints.\n"
+    "- profile/episodic (importance=4-5): explicit changes to prior environment settings or decisions.\n"
+    "- episodic (importance=4): rationale for choices, unresolved blockers, paused/deferred status, and handoff context (no implementation lists).\n"
+    "- procedural (importance=3): cross-project reusable gotchas/environment traps (omit commit hashes and one-off fix logs).\n"
+    "NEVER save: git commit changelogs, feature summaries, lists of modified files/classes, single build/deploy health checks "
+    "(e.g. HTTP 200, service active), test pass counts (e.g. 157/157), one-off local bug-fix details (put in project AGENTS.md/docs/commit message), "
+    "general textbook knowledge, or secrets/passwords/API keys/codes.\n"
+    "Write 1-2 concise, objective, self-contained sentences. Respect the client's permitted spaces."
+)
+
+mcp = MCPServer("MnemoCore", instructions=MEMORY_POLICY_INSTRUCTIONS)
 
 _RUNTIME_CONTAINER: AppContainer | None = None
 _RUNTIME_CLIENT: ClientOut | None = None
@@ -106,15 +119,28 @@ def save_memory(
     tags: list[str] | None = None,
     importance: int = 3,
 ) -> dict[str, Any]:
-    """Save a valuable fact, architectural decision, preference, or workflow into MnemoCore.
+    """Save a high-signal memory that CANNOT be found in code, git log, or README.
+
+    Default to NOT saving; typically 0-1 memory per commit or session. Do not default importance to 4.
+    Allowed categories and importance scale:
+    - profile (importance=5): explicit user preferences, conventions, or stable environment/tool/style hard constraints.
+    - profile or episodic (importance=4-5): explicit changes to prior environment settings or decisions.
+    - episodic (importance=4): rationale for choices, unresolved blockers, paused/deferred status, and handoff context (status/blocker/next step only).
+    - procedural (importance=3): cross-project reusable gotchas or environment traps (strip commit hashes and one-off fix logs).
+
+    NEVER save:
+    - git commit changelogs, feature summaries, or lists of modified files/classes;
+    - single build/deploy status (e.g. HTTP 200, service active) or test pass counts (e.g. 157/157);
+    - one-off local bug-fix implementation details (put those in project AGENTS.md, docs, or commit messages);
+    - temporary Q&A, general documentation facts, small talk, or any plaintext secrets/API keys/passwords/codes.
 
     Args:
-        content: Concise atomic memory statement.
+        content: 1-2 concise, objective, self-contained sentences.
         space: Target space ('dev' for work/coding or 'personal' for private life).
-        category: 'profile' (stable preference/identity), 'episodic' (events/decisions), or 'procedural' (how-to/workflows).
+        category: 'profile' (stable preference/constraint), 'episodic' (decision/blocker/handoff/change), or 'procedural' (reusable gotcha/trap).
         project: Optional project identifier (e.g. 'MnemoCore').
         tags: Optional list of short tags.
-        importance: Priority from 1 (low) to 5 (critical).
+        importance: Priority from 1 (low) to 5 (critical): 5=hard constraint/preference, 4=decision/blocker/handoff, 3=reusable gotcha.
     """
     container, client = _get_runtime()
     clamped_importance = max(1, min(5, importance))
