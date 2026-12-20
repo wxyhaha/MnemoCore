@@ -107,6 +107,68 @@ MNEMOCORE_ALLOW_CLOUD_FOR_PERSONAL=false
 * 可在 Web 管理台的 **「客户端」** 页面签发专属 Token 并一键复制上述 JSON 配置。
 * 暴露工具：`search_memory`、`save_memory`、`list_recent_memories`、`get_profile`。
 
+### 4.1 Antigravity 客户端推荐配置（SessionStart 自动注入 + 全局规则）
+
+Antigravity 默认对 MCP 工具采用延迟加载（Lazy MCP），且 Plan Mode 快路径可能跳过非强制的记忆查询。推荐搭配 **`SessionStart` Hook + 精简 `GEMINI.md`**，在每个新会话启动时自动只读注入 `dev` 空间全部有效规则（`profile`、`procedural`、`pinned` 及当前工作区匹配的项目规则），无需依赖模型临时想起去查。
+
+1. **配置 `~/.gemini/config/hooks.json`**（Windows 为 `C:\Users\<用户名>\.gemini\config\hooks.json`）：
+   ```json
+   {
+     "mnemocore-session-bootstrap": {
+       "SessionStart": [
+         {
+           "type": "command",
+           "command": "python <MnemoCore仓库路径>/scripts/antigravity_session_start.py",
+           "timeout": 5
+         }
+       ]
+     }
+   }
+   ```
+   * 脚本默认按仓库相对路径读取 `data/mnemocore.db`（只读 `mode=ro`）；如数据库放在其他位置，可在环境变量中设置 `MNEMOCORE_DB_PATH` 覆盖。
+   * 如将脚本单独复制到 `~/.gemini/config/hooks/`，请务必同时设置 `MNEMOCORE_DB_PATH`。
+   * 数据库缺失或查询异常时脚本会向 `stderr` 打印原因并输出 `{}`、退出码 `0`，不会阻塞新会话启动。
+
+2. **配置 `~/.gemini/config/GEMINI.md`**：
+   ```markdown
+   # MnemoCore 永久记忆协作规范（客户端触发薄壳）
+
+   你已接入本地永久记忆中枢 **MnemoCore**（`ServerName="mnemocore"`，延迟加载 MCP 工具：`search_memory`、`save_memory`、`list_recent_memories`、`get_profile`）。
+
+   ## 1. 基线自动注入与兜底
+
+   - 全局 `dev` 空间有效规则（`profile`、`procedural`、`pinned`）以及当前工作区项目规则，已通过 `~/.gemini/config/hooks.json` 的 `SessionStart` Hook 自动注入到首轮上下文。
+   - 若当前会话**未看到** `[MnemoCore 自动注入 · dev 空间有效规则...]`，在开始实质操作前先静默调用 `list_recent_memories(space="dev", limit=50)` 或 `get_profile(space="dev")`。
+
+   ## 2. 免读 Schema 直接调用签名（Lazy MCP）
+
+   无需先 `read_file` 读取 `.json` schema，可直接通过 `call_mcp_tool` 调用：
+
+   - 查画像：`call_mcp_tool(ServerName="mnemocore", ToolName="get_profile", Arguments={"space": "dev"})`
+   - 查全部近期记忆：`call_mcp_tool(ServerName="mnemocore", ToolName="list_recent_memories", Arguments={"space": "dev", "limit": 50})`
+   - 按需语义检索：`call_mcp_tool(ServerName="mnemocore", ToolName="search_memory", Arguments={"query": "...", "space": "dev", "project": "..."})`（`project` 可选）
+   - 按需写入：`call_mcp_tool(ServerName="mnemocore", ToolName="save_memory", Arguments={...})`
+
+   ## 3. 显式动作门禁（按需检索）
+
+   在以下场景中，若当前会话尚未确认对应项目特例或历史踩坑，**先**静默调用 `search_memory(query=..., space="dev", project=...)`：
+
+   - 执行 `git commit`、初始化仓库或调整 Git 工作流前；
+   - 做出架构/技术栈选型、重构或复杂排障前；
+   - 涉及环境配置、部署方式、历史决策或过往踩坑经验时。
+
+   ## 4. 按需沉淀与空间边界
+
+   - 普通开发对话默认**不写**；仅当出现仓库/文档里查不到的长期偏好、决策/阻塞变更或跨项目通用踩坑时，才考虑调用 `save_memory`。写入准入标准、禁写清单与 `importance` 分级统一由 MnemoCore 服务端 `instructions` 和 `save_memory` 工具说明控制。
+   - **空间权限边界**：当前编程 Agent 仅授权读写 `dev`（工作开发）空间，严禁尝试越权访问 `personal` 空间。
+   ```
+
+3. **本地自检（Windows PowerShell）**：
+   ```powershell
+   '{"workspacePaths":["d:\\personProject\\MnemoCore"],"cwd":"d:\\personProject\\MnemoCore"}' | python scripts/antigravity_session_start.py
+   ```
+   返回包含 `injectSteps[0].systemMessage.systemMessage` 且退出码为 `0` 即表示配置正常；该 Hook 在**新会话启动时**自动生效。
+
 ---
 
 ## 5. 安装 Chrome / Edge 浏览器插件
